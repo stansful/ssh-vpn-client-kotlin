@@ -116,13 +116,24 @@ rn VERSION=0.2.1
 check "...with the version of VERSION" '[ $RC = 0 ] && notes "- Release 0.2.1"'
 for v in v0.2.0 0.2 0.2.0-rc1; do
   rn VERSION="$v"
-  check "a malformed VERSION '$v' is refused" '[ $RC = 1 ] && [ "$OUT" = "release-notes: «$v» is not X.Y.Z" ]'
+  check "a malformed VERSION '$v' is refused" '[ $RC = 1 ] && [ "$OUT" = "release-notes: «${v}» is not X.Y.Z" ]'
 done
 printf 'val appVersionName = "0.2.0"\nval appVersionName = "0.2.0"\n' >"$REPO/app/build.gradle.kts"
 rn
 check "app/build.gradle.kts with two version lines is refused" '[ $RC = 1 ] && [ "$OUT" = "release-notes: «» is not X.Y.Z" ]'
 rn VERSION=0.2.0
 check "...unless VERSION is given" '[ $RC = 0 ] && notes "- Release 0.2.0"'
+
+# --- under a UTF-8 locale, whatever the caller's: macOS's bash 3.2 reads the first byte of a non-ASCII character
+# right after $name (a closing guillemet) as part of the name, and set -u ends the script with "unbound variable"
+UTF8="$(locale -a 2>/dev/null | awk 'tolower($0) ~ /^(en_us|c)\.utf-?8$/ && u == "" { u = $0 } END { print u }')"
+if [ -n "$UTF8" ]; then
+  rn LC_ALL="$UTF8" VERSION=v0.2.0
+  check "under $UTF8: a malformed VERSION is refused with its message" \
+    '[ $RC = 1 ] && [ "$OUT" = "release-notes: «v0.2.0» is not X.Y.Z" ]'
+else
+  echo "ok release-notes.sh under a UTF-8 locale # SKIP no UTF-8 locale in locale -a"
+fi
 
 echo "# $pass passed, $fail failed"
 [ "$fail" = 0 ]

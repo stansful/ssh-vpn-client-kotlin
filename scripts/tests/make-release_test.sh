@@ -491,5 +491,29 @@ git -C "$WORK/outer" commit -q -m init
 mr '' 0.2.0 --yes
 check "a script in a subdirectory of a repository is refused" '[ $RC = 1 ] && has "не корень git-репозитория" && gradle_is 0.1.0 && [ "$(git -C "$WORK/outer" rev-list --count HEAD)" = 1 ]'
 
+# --- under a UTF-8 locale, as in a terminal, whatever the caller's: macOS's bash 3.2 reads the first byte of a
+# non-ASCII character right after $name (a closing guillemet) as part of the name, and set -u ends the script with
+# "unbound variable" instead of the message
+UTF8="$(locale -a 2>/dev/null | awk 'tolower($0) ~ /^(en_us|c)\.utf-?8$/ && u == "" { u = $0 } END { print u }')"
+if [ -n "$UTF8" ]; then
+  new_case utf8
+  LC_ALL=$UTF8 mr '' --yes 1.2
+  check "under $UTF8: a malformed version is refused with its message" \
+    '[ $RC = 1 ] && has "Ошибка: «1.2» — не версия X.Y.Z (три числа без ведущих нулей, например 0.2.0)."'
+  LC_ALL=$UTF8 mr '' --yes v0.2.0
+  check "under $UTF8: a version with v is refused with its message" \
+    '[ $RC = 1 ] && has "Ошибка: «v0.2.0»: нужна версия без «v», например 0.2.0."'
+  LC_ALL=$UTF8 mr 'бамп\n0.3.0\n\n'
+  check "under $UTF8: the prompt says why and asks again, then commits" \
+    '[ $RC = 0 ] && has "«бамп» — не версия X.Y.Z" && release_commit 0.1.0 0.3.0 && clean'
+  gradle x >"$REPO/$GF"
+  g commit -q -am 'broken x'
+  LC_ALL=$UTF8 mr '' --yes 0.4.0
+  check "under $UTF8: an appVersionName that is not X.Y.Z is refused with its message" \
+    '[ $RC = 1 ] && has "в app/build.gradle.kts appVersionName = «x», а не X.Y.Z" && gradle_is x && clean'
+else
+  echo "ok make-release.sh under a UTF-8 locale # SKIP no UTF-8 locale in locale -a"
+fi
+
 echo "# $pass passed, $fail failed"
 [ "$fail" = 0 ]

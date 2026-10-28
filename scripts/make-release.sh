@@ -141,7 +141,7 @@ fi
 current="$(app_version_get "$ROOT_DIR")" ||
   die "в $APP_VERSION_FILE должна быть ровно одна строка val appVersionName = \"X.Y.Z\": исправьте файл вручную и закоммитьте."
 current_code="$(version_code "$current")" ||
-  die "в $APP_VERSION_FILE appVersionName = «$current», а не X.Y.Z (Y и Z до 999): исправьте файл вручную и закоммитьте."
+  die "в $APP_VERSION_FILE appVersionName = «${current}», а не X.Y.Z (Y и Z до 999): исправьте файл вручную и закоммитьте."
 
 # Releases are tagged on GitHub, so a clone often has no tags of its own: origin's count. tags_known is empty when
 # origin has them but they could not be read.
@@ -197,8 +197,8 @@ check_version() {
   fi
   if ! version_valid "$v"; then
     case $v in
-    v[0-9]* | V[0-9]*) echo "«$v»: нужна версия без «v», например ${v#?}" ;;
-    *) echo "«$v» — не версия X.Y.Z (три числа без ведущих нулей, например $suggested)" ;;
+    v[0-9]* | V[0-9]*) echo "«${v}»: нужна версия без «v», например ${v#?}" ;;
+    *) echo "«${v}» — не версия X.Y.Z (три числа без ведущих нулей, например $suggested)" ;;
     esac
     return 1
   fi

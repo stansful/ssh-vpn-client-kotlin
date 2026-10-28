@@ -15,7 +15,7 @@ ROOT_DIR="$(cd "$HERE/../.." && pwd -P)"
 sha="${GITHUB_SHA:-HEAD}"
 VERSION="${VERSION:-$(app_version_get "$ROOT_DIR" || true)}"
 version_valid "$VERSION" || {
-  echo "release-notes: «$VERSION» is not X.Y.Z" >&2
+  echo "release-notes: «${VERSION}» is not X.Y.Z" >&2
   exit 1
 }
 

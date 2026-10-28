@@ -392,5 +392,25 @@ check "an unknown option is a usage error" '[ $RC = 2 ] && has "неизвест
 br 1.2.3
 check "an argument is a usage error" '[ $RC = 2 ] && has "неизвестный параметр 1.2.3" && ! ran gradlew'
 
+# --- under a UTF-8 locale, as in a terminal, whatever the caller's: macOS's bash 3.2 reads the first byte of a
+# non-ASCII character right after $name (a closing guillemet) as part of the name, and set -u ends the script with
+# "unbound variable" instead of the message
+UTF8="$(locale -a 2>/dev/null | awk 'tolower($0) ~ /^(en_us|c)\.utf-?8$/ && u == "" { u = $0 } END { print u }')"
+if [ -n "$UTF8" ]; then
+  new_root utf8-main
+  LC_ALL=$UTF8 br
+  check "under $UTF8: a release build" '[ $RC = 0 ] && has "Релиз $V" && [ -s "$REL/SHA256SUMS" ]'
+  new_root utf8-version 1.2
+  LC_ALL=$UTF8 br
+  check "under $UTF8: appVersionName '1.2' is refused with its message" \
+    '[ $RC = 1 ] && has "Ошибка: в app/build.gradle.kts appVersionName = «1.2», а не X.Y.Z" && ! ran gradlew'
+  new_root utf8-signers
+  LC_ALL=$UTF8 STUB_APKS=twosigners br
+  check "under $UTF8: an APK with two signers is refused with its message" \
+    '[ $RC = 1 ] && has "у app-x86-release-$V.apk не одна подпись, а «" && [ ! -e "$REL/SHA256SUMS" ]'
+else
+  echo "ok build-release.sh under a UTF-8 locale # SKIP no UTF-8 locale in locale -a"
+fi
+
 echo "# $pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -106,5 +106,17 @@ check "the CI's unit tests run on JDK 21" "the unit job does not ask the android
 check "the CI runs these tests" "ci.yml does not run scripts/tests/run.sh" \
   grep -q '^        run: scripts/tests/run.sh$' "$CI"
 
+# macOS's bash 3.2 in a UTF-8 locale reads the first byte of a non-ASCII character right after $name (a closing
+# guillemet, a Cyrillic letter) as part of the name: the expansion is of an unset variable, which set -u turns into
+# "unbound variable" instead of the message. The CI's bash 5 does not, so this is checked in the text: every such
+# expansion is braced, ${name}.
+glued="$(cd "$TREE" && LC_ALL=C grep -nE '\$[A-Za-z_][A-Za-z0-9_]*[^[:print:][:cntrl:]]' \
+  scripts/*.sh scripts/lib/*.sh scripts/tests/*.sh .github/scripts/*.sh .github/workflows/*.yml)"
+if [ -z "$glued" ]; then
+  ok "no \$name right before a non-ASCII character in the scripts and workflows (bash 3.2 would read it as part of the name)"
+else
+  nok "no \$name right before a non-ASCII character in the scripts and workflows" "brace these: $glued"
+fi
+
 echo "# $pass passed, $fail failed"
 [ "$fail" = 0 ]

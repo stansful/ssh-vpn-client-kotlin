@@ -89,7 +89,7 @@ done
 version="$(app_version_get "$ROOT_DIR")" ||
   die "в $APP_VERSION_FILE должна быть ровно одна строка val appVersionName = \"X.Y.Z\"."
 code="$(version_code "$version")" ||
-  die "в $APP_VERSION_FILE appVersionName = «$version», а не X.Y.Z (без ведущих нулей и «v», Y и Z до 999)."
+  die "в $APP_VERSION_FILE appVersionName = «${version}», а не X.Y.Z (без ведущих нулей и «v», Y и Z до 999)."
 assets="$(release_assets "$version" ${no_xray:+--no-xray} | tr '\n' ' ')"
 built="${assets% SHA256SUMS }"
 
@@ -302,7 +302,7 @@ if [[ -n "$apksigner" ]]; then
       "$apksigner" verify "$release_output_dir/$f" >&2 || true
       die "apksigner не принял подпись $f."
     fi
-    [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || die "у $f не одна подпись, а «$digest»."
+    [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || die "у $f не одна подпись, а «${digest}»."
     [[ -z "$signer" || "$digest" == "$signer" ]] || die "$f подписан ключом $digest, а остальные APK — $signer."
     signer=$digest
   done
