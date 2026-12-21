@@ -27,6 +27,7 @@ class XrayConfigBuilder(
     fun buildTunConfig(
         profile: ProxyProfile,
         liveHealthEndpoint: XrayLiveHealthEndpoint?,
+        dnsOverHttps: Boolean = false,
     ): String {
         val parsed = parse(profile)
         val tunInbound = JSONObject()
@@ -39,32 +40,70 @@ class XrayConfigBuilder(
                     .put("enabled", true)
                     .put("destOverride", JSONArray(listOf("http", "tls", "quic"))),
             )
-        val outbound = buildOutbound(parsed)
-        if (liveHealthEndpoint == null) {
-            return baseConfig(inbound = tunInbound, outbound = outbound).toString()
+        // The proxy outbound stays first: it is the default for everything no rule matches, the
+        // resolver's own DoH queries included.
+        val outbounds = JSONArray().put(buildOutbound(parsed))
+        val inbounds = JSONArray().put(tunInbound)
+        val rules = JSONArray()
+        if (dnsOverHttps) {
+            outbounds.put(buildDnsOutbound())
+            rules.put(
+                JSONObject()
+                    .put("type", "field")
+                    .put("inboundTag", JSONArray().put(TUN_INBOUND_TAG))
+                    .put("port", DNS_PORT)
+                    .put("outboundTag", DNS_OUTBOUND_TAG),
+            )
+        }
+        if (liveHealthEndpoint != null) {
+            inbounds.put(buildLiveHealthInbound(liveHealthEndpoint))
+            rules.put(
+                JSONObject()
+                    .put("type", "field")
+                    .put(
+                        "inboundTag",
+                        JSONArray().put(TUN_INBOUND_TAG).put(LIVE_HEALTH_INBOUND_TAG),
+                    )
+                    .put("outboundTag", DEFAULT_OUTBOUND_TAG),
+            )
         }
 
-        val inbounds = JSONArray()
-            .put(tunInbound)
-            .put(buildLiveHealthInbound(liveHealthEndpoint))
-        return baseConfig(inbounds = inbounds, outbound = outbound)
-            .put(
-                "routing",
-                JSONObject().put(
-                    "rules",
-                    JSONArray().put(
-                        JSONObject()
-                            .put("type", "field")
-                            .put(
-                                "inboundTag",
-                                JSONArray().put(TUN_INBOUND_TAG).put(LIVE_HEALTH_INBOUND_TAG),
-                            )
-                            .put("outboundTag", DEFAULT_OUTBOUND_TAG),
-                    ),
-                ),
-            )
-            .toString()
+        val config = JSONObject()
+            .put("log", JSONObject().put("loglevel", "warning"))
+            .put("inbounds", inbounds)
+            .put("outbounds", outbounds)
+        if (dnsOverHttps) config.put("dns", buildDnsConfig())
+        if (rules.length() > 0) config.put("routing", JSONObject().put("rules", rules))
+        return config.toString()
     }
+
+    /**
+     * The built-in resolver's upstreams, both over HTTPS (RFC 8484). A DoH query is an ordinary
+     * connection as far as routing is concerned, so it leaves through the proxy outbound: the
+     * lookup is encrypted to the resolver and carried by the tunnel.
+     */
+    private fun buildDnsConfig(): JSONObject = JSONObject()
+        .put("servers", JSONArray(listOf("https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query")))
+        .put("queryStrategy", "UseIP")
+
+    /**
+     * Port 53 of the TUN. A and AAAA queries are hijacked into the built-in resolver, and so to the
+     * DoH servers; every other query type is forwarded to the resolver the app asked for, exactly
+     * as before - the built-in resolver answers nothing else, and dropping those lookups would
+     * break whatever asks for them.
+     */
+    private fun buildDnsOutbound(): JSONObject = JSONObject()
+        .put("tag", DNS_OUTBOUND_TAG)
+        .put("protocol", "dns")
+        .put(
+            "settings",
+            JSONObject().put(
+                "rules",
+                JSONArray()
+                    .put(JSONObject().put("action", "hijack").put("qType", "1,28"))
+                    .put(JSONObject().put("action", "direct")),
+            ),
+        )
 
     fun buildSocksTestConfig(profile: ProxyProfile, socksPort: Int): String {
         val parsed = parse(profile)
@@ -378,6 +417,8 @@ class XrayConfigBuilder(
         const val BATCH_TEST_INBOUND_TAG = "batch-test-in"
         const val TUN_INBOUND_TAG = "tun-in"
         const val LIVE_HEALTH_INBOUND_TAG = "live-health-in"
+        const val DNS_OUTBOUND_TAG = "dns-out"
+        const val DNS_PORT = 53
         const val LIVE_HEALTH_LOOPBACK_HOST = "127.0.0.1"
         const val DEFAULT_OUTBOUND_TAG = "proxy-out"
 

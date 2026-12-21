@@ -44,4 +44,6 @@ interface AppSettingsRepository {
     fun setShowSmartConnectWarningOnEnter(show: Boolean)
 
     fun setNotificationPermissionRequested(requested: Boolean)
+
+    fun setDnsOverHttps(enabled: Boolean)
 }

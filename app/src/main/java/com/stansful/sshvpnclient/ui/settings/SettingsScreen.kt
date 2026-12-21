@@ -112,6 +112,7 @@ internal class SettingsActions(
     val onOpenAppRouting: () -> Unit = {},
     val onShowConnectionActivityChange: (Boolean) -> Unit = {},
     val onShowTerminalChange: (Boolean) -> Unit = {},
+    val onDnsOverHttpsChange: (Boolean) -> Unit = {},
     val onOpenVpnSettings: () -> Unit = {},
     val onWarnBeforeRoutesChange: (Boolean) -> Unit = {},
     val onRefreshInBackgroundChange: (Boolean) -> Unit = {},
@@ -252,6 +253,19 @@ private fun ConnectionSection(state: SettingsUiState, actions: SettingsActions, 
                     "Shown on Home while connected. Turning it off ends the session."
                 } else {
                     "Open a shell on the connected SSH server from Home."
+                },
+            )
+            SwitchRow(
+                title = "DNS over HTTPS",
+                checked = state.dnsOverHttps,
+                onCheckedChange = actions.onDnsOverHttpsChange,
+                icon = ShadowIcons.Shield,
+                subtitle = if (state.dnsOverHttps) {
+                    "Name lookups reach Cloudflare and Google over HTTPS through the tunnel. " +
+                        "Plain DNS is the fallback. Applies to the next connection."
+                } else {
+                    "Name lookups go to the resolver as plain DNS through the tunnel. " +
+                        "Applies to the next connection."
                 },
             )
             // Android's lockdown is the kill switch: it blocks traffic whenever the tunnel is down, and

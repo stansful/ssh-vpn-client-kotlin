@@ -122,6 +122,7 @@ class XrayCoreBridge(
         profile: ProxyProfile,
         tunFd: Int,
         dnsServer: String?,
+        dnsOverHttps: Boolean = false,
         protectSocket: (Int) -> Boolean,
         protectListenerSocket: (Int) -> Boolean = protectSocket,
         onGenerationReserved: (Long) -> Unit = {},
@@ -131,6 +132,7 @@ class XrayCoreBridge(
         profile = profile,
         tunFd = tunFd,
         dnsServer = dnsServer,
+        dnsOverHttps = dnsOverHttps,
         liveHealthEndpoint = null,
         protectSocket = protectSocket,
         protectListenerSocket = protectListenerSocket,
@@ -148,6 +150,7 @@ class XrayCoreBridge(
         profile: ProxyProfile,
         tunFd: Int,
         dnsServer: String?,
+        dnsOverHttps: Boolean = false,
         liveHealthEndpoint: XrayLiveHealthEndpoint,
         protectSocket: (Int) -> Boolean,
         protectListenerSocket: (Int) -> Boolean = protectSocket,
@@ -159,6 +162,7 @@ class XrayCoreBridge(
             profile = profile,
             tunFd = tunFd,
             dnsServer = dnsServer,
+            dnsOverHttps = dnsOverHttps,
             liveHealthEndpoint = liveHealthEndpoint,
             protectSocket = protectSocket,
             protectListenerSocket = protectListenerSocket,
@@ -173,6 +177,7 @@ class XrayCoreBridge(
         profile: ProxyProfile,
         tunFd: Int,
         dnsServer: String?,
+        dnsOverHttps: Boolean,
         liveHealthEndpoint: XrayLiveHealthEndpoint?,
         protectSocket: (Int) -> Boolean,
         protectListenerSocket: (Int) -> Boolean,
@@ -225,7 +230,11 @@ class XrayCoreBridge(
                         ensureRuntimeGenerationCurrent(owner, generation, lease)
                         activeBinding.runFromJson(
                             dataDirectory = xrayDataDirectory().absolutePath,
-                            configJson = configBuilder.buildTunConfig(profile, liveHealthEndpoint),
+                            configJson = configBuilder.buildTunConfig(
+                                profile = profile,
+                                liveHealthEndpoint = liveHealthEndpoint,
+                                dnsOverHttps = dnsOverHttps,
+                            ),
                         )
                         operationContext.ensureActive()
                         ensureRuntimeGenerationCurrent(owner, generation, lease)

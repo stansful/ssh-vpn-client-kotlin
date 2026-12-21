@@ -824,6 +824,7 @@ class SshVpnService : android.net.VpnService() {
                 vpnInterface = vpnInterface,
                 sshSession = sshSession,
                 enableUdpForwarding = config.enableUdpForwarding,
+                dnsOverHttps = appSettings.dnsOverHttps,
                 maxActiveTcpSessions = resourceProfile.maxActiveTcpSessions,
                 sshChannelWindowBytes = resourceProfile.sshChannelWindowBytes,
                 maxPendingUploadBytesPerFlow = resourceProfile.maxPendingUploadBytesPerFlow,

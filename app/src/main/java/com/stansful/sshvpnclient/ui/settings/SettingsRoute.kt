@@ -102,6 +102,7 @@ fun SettingsRoute(
         selectedAppsCount = settings.selectedAppPackages.size,
         showConnectionActivity = settings.showConnectionActivity,
         showTerminal = settings.showTerminalOnMain,
+        dnsOverHttps = settings.dnsOverHttps,
         warnBeforeRoutes = settings.showOpenSourceWarningOnEnter,
         refreshInBackground = settings.openSourceAutoUpdateEnabled,
         libraryRouteCount = routesState.allProfileIds.size,
@@ -133,6 +134,7 @@ fun SettingsRoute(
             onOpenAppRouting = { navController.navigateTo(Destinations.APP_ROUTING) },
             onShowConnectionActivityChange = container.appSettingsRepository::setShowConnectionActivity,
             onShowTerminalChange = main::setShowTerminalOnMain,
+            onDnsOverHttpsChange = container.appSettingsRepository::setDnsOverHttps,
             onOpenVpnSettings = vpnSettings,
             onWarnBeforeRoutesChange = { enabled ->
                 // Turning the notice back on shows it the next time Routes opens, even in this launch.

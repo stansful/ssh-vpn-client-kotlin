@@ -141,6 +141,11 @@ class SharedPreferencesAppSettingsRepository(
         currentSettings.value = currentSettings.value.copy(notificationPermissionRequested = requested)
     }
 
+    override fun setDnsOverHttps(enabled: Boolean) {
+        preferences.edit { putBoolean(KEY_DNS_OVER_HTTPS, enabled) }
+        currentSettings.value = currentSettings.value.copy(dnsOverHttps = enabled)
+    }
+
     private fun readSettings(): AppSettings {
         applyOpenSourceAutoUpdateDefaultMigration()
         return AppSettings(
@@ -180,6 +185,7 @@ class SharedPreferencesAppSettingsRepository(
                 KEY_NOTIFICATION_PERMISSION_REQUESTED,
                 false,
             ),
+            dnsOverHttps = preferences.getBoolean(KEY_DNS_OVER_HTTPS, true),
         )
     }
 
@@ -233,5 +239,6 @@ class SharedPreferencesAppSettingsRepository(
         const val KEY_SHOW_SMART_CONNECT_WARNING_ON_ENTER =
             "show_smart_connect_warning_on_enter"
         const val KEY_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
+        const val KEY_DNS_OVER_HTTPS = "dns_over_https"
     }
 }

@@ -631,6 +631,7 @@ class SmartConnectVpnService : android.net.VpnService() {
             profile = profile,
             tunFd = vpnInterface.fd,
             dnsServer = dnsServer,
+            dnsOverHttps = settings.dnsOverHttps,
             liveHealthEndpoint = healthEndpoint,
             protectSocket = { fd ->
                 bindAndProtectXraySocket(

@@ -405,6 +405,7 @@ class OpenSourceVpnService : android.net.VpnService() {
                     profile = profile,
                     tunFd = vpnInterface.fd,
                     dnsServer = dnsServer,
+                    dnsOverHttps = settings.dnsOverHttps,
                     protectSocket = { fd ->
                         bindAndProtectXraySocket(
                             fd = fd,

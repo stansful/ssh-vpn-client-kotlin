@@ -37,6 +37,12 @@ internal object DnsMessage {
     fun transactionId(message: ByteArray): Int =
         if (message.size < HEADER_SIZE) 0 else readUnsignedShort(message, 0)
 
+    /** True when [message] is a response (QR set) to the query carrying [transactionId]. */
+    fun isResponseTo(message: ByteArray, transactionId: Int): Boolean =
+        message.size >= HEADER_SIZE &&
+            readUnsignedShort(message, FLAGS_OFFSET) and FLAG_RESPONSE != 0 &&
+            transactionId(message) == transactionId
+
     /**
      * Cache key for a query, or null when the query must not be served from cache. Names are
      * case-insensitive on the wire and resolvers randomise the case of what they send, so the name

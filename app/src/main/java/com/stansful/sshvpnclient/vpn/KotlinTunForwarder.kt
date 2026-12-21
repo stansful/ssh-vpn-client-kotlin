@@ -8,8 +8,10 @@ import com.jcraft.jsch.Session
 import java.io.EOFException
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.util.ArrayDeque
 import java.util.concurrent.ArrayBlockingQueue
@@ -29,6 +31,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import kotlin.concurrent.withLock
 
 private const val MIN_IPV4_MTU = 576
@@ -72,6 +77,11 @@ internal data class TunForwarderConfig(
     val maxActiveTcpSessions: Int = DEFAULT_MAX_ACTIVE_TCP_SESSIONS,
     val tunWriteEnqueueTimeoutMs: Long = DEFAULT_TUN_WRITE_ENQUEUE_TIMEOUT_MS,
     val dnsQueryTimeoutMs: Long = DEFAULT_DNS_QUERY_TIMEOUT_MS,
+    /**
+     * Ask a public resolver over HTTPS first (see [DnsOverHttps]); plain DNS over TCP stays the
+     * per-query fallback. Off unless the caller turns it on - the app's setting does.
+     */
+    val dnsOverHttps: Boolean = false,
 ) {
     init {
         require(tunMtu in MIN_IPV4_MTU..MAX_IPV4_PACKET_SIZE) {
@@ -725,6 +735,10 @@ internal class KotlinTunForwarder(
     private val udpRelayTcpPorts = ConcurrentHashMap<Int, Int>()
     private val udpRejectedFlows = ConcurrentHashMap<UdpRejectKey, Long>()
     private val dnsCache = DnsResponseCache(nowMs = ::elapsedRealtimeMs)
+    private val dohEndpoints = DohEndpoints.defaults
+    private val dohAvailability = DohEndpointAvailability(nowMs = ::elapsedRealtimeMs)
+    private val dohFallbackLogged = AtomicBoolean(false)
+    private val sslSocketFactory: SSLSocketFactory = SSLContext.getDefault().socketFactory
     private val transportLossReportedAtMs = AtomicLong(0L)
 
     @Volatile
@@ -845,7 +859,7 @@ internal class KotlinTunForwarder(
                 "sshWindow=${config.sshChannelWindowBytes}B, " +
                 "uploadQueue=${config.maxPendingUploadBytesPerFlow}B/flow, " +
                 "sessions=${config.maxActiveTcpSessions}, tunWriter=${config.tunWriteQueueCapacity} packets, " +
-                "dnsTimeout=${config.dnsQueryTimeoutMs}ms, " +
+                "dnsTimeout=${config.dnsQueryTimeoutMs}ms, dnsOverHttps=${config.dnsOverHttps}, " +
                 "voipUdpRelay=$HARD_MAX_ACTIVE_UDP_RELAY_SESSIONS flows over reflector TCP $REFLECTOR_TCP_PORT, " +
                 "dnsCache=${DnsResponseCache.DEFAULT_MAX_ENTRIES} answers",
         )
@@ -1404,7 +1418,7 @@ internal class KotlinTunForwarder(
         val sshSession = transport.session
         val upstreams = TunnelDnsPolicy.upstreamsFor(dnsServerAddress, dnsHealth.silentResolvers::isSilent)
         try {
-            val response = resolveThroughTunnel(
+            val response = resolveDns(
                 sshSession = sshSession,
                 query = query,
                 upstreams = upstreams,
@@ -1436,6 +1450,164 @@ internal class KotlinTunForwarder(
                 diagnostics.logDnsFailure(failure)
             }
         }
+    }
+
+    /**
+     * One query, DNS over HTTPS first when that is turned on.
+     *
+     * DoH gets at most half of what is left of the query's time, so a resolver that cannot be
+     * reached over HTTPS still leaves the plain path a fair share instead of starving it. Whatever
+     * goes wrong there - a refused channel, a certificate that does not check out, an HTTP error, an
+     * answer that is not the one asked for - is a fallback, never a failed lookup.
+     */
+    private fun resolveDns(
+        sshSession: Session,
+        query: ByteArray,
+        upstreams: List<Int>,
+        clientAddress: Int,
+        clientPort: Int,
+        deadlineAtMs: Long,
+        transportGeneration: Long,
+    ): ByteArray {
+        if (config.dnsOverHttps) {
+            val nowMs = elapsedRealtimeMs()
+            val dohDeadlineAtMs = nowMs + (deadlineAtMs - nowMs).coerceAtLeast(0L) / 2
+            try {
+                return resolveThroughDoh(
+                    sshSession = sshSession,
+                    query = query,
+                    clientAddress = clientAddress,
+                    clientPort = clientPort,
+                    deadlineAtMs = dohDeadlineAtMs,
+                    transportGeneration = transportGeneration,
+                )
+            } catch (error: Exception) {
+                // A transport that changed under the query says nothing about the endpoints.
+                ensureDnsTransportActive(sshSession, transportGeneration)
+                noteDohFallback(error)
+            }
+        }
+        return resolveThroughTunnel(
+            sshSession = sshSession,
+            query = query,
+            upstreams = upstreams,
+            clientAddress = clientAddress,
+            clientPort = clientPort,
+            deadlineAtMs = deadlineAtMs,
+            transportGeneration = transportGeneration,
+        )
+    }
+
+    /**
+     * DNS over HTTPS through the SSH session, one endpoint after another.
+     *
+     * An endpoint that fails is left out for a while, so a resolver that is blocked on this network
+     * costs one slow query per cooldown rather than one per lookup; plain DNS covers the gap.
+     */
+    private fun resolveThroughDoh(
+        sshSession: Session,
+        query: ByteArray,
+        clientAddress: Int,
+        clientPort: Int,
+        deadlineAtMs: Long,
+        transportGeneration: Long,
+    ): ByteArray {
+        val endpoints = dohEndpoints.filter(dohAvailability::isAvailable)
+        if (endpoints.isEmpty()) throw IOException("No DoH endpoint is available")
+        var lastError: Exception? = null
+        for ((index, endpoint) in endpoints.withIndex()) {
+            val startedAtMs = elapsedRealtimeMs()
+            val remainingMs = deadlineAtMs - startedAtMs
+            if (remainingMs <= 0L) break
+            val isLast = index == endpoints.lastIndex
+            val budgetMs = if (isLast) remainingMs else remainingMs / 2
+            try {
+                val response = resolveDohOverHttps(
+                    sshSession = sshSession,
+                    query = query,
+                    endpoint = endpoint,
+                    clientAddress = clientAddress,
+                    clientPort = clientPort,
+                    deadlineAtMs = startedAtMs + budgetMs,
+                    transportGeneration = transportGeneration,
+                )
+                dohAvailability.markAnswered(endpoint)
+                return response
+            } catch (error: Exception) {
+                lastError = error
+                ensureDnsTransportActive(sshSession, transportGeneration)
+                dohAvailability.markUnavailable(endpoint)
+            }
+        }
+        throw lastError ?: SocketTimeoutException("DNS over HTTPS ran out of time")
+    }
+
+    /**
+     * One DoH exchange: TLS on an SSH channel to the endpoint, one POST, one answer.
+     *
+     * The certificate is checked against [DohEndpoint.host] by the platform, so an endpoint that
+     * cannot prove it is that resolver is a failure, not a downgrade to something weaker.
+     */
+    private fun resolveDohOverHttps(
+        sshSession: Session,
+        query: ByteArray,
+        endpoint: DohEndpoint,
+        clientAddress: Int,
+        clientPort: Int,
+        deadlineAtMs: Long,
+        transportGeneration: Long,
+    ): ByteArray {
+        val channel = createDirectTcpChannel(
+            sshSession = sshSession,
+            host = endpoint.address,
+            port = endpoint.port,
+            originAddress = clientAddress,
+            originPort = clientPort,
+        )
+        try {
+            activeDnsChannels += channel
+            ensureDnsTransportActive(sshSession, transportGeneration)
+            return withDnsChannelDeadline(channel, deadlineAtMs) { remainingTimeoutMs ->
+                ensureDnsTransportActive(sshSession, transportGeneration)
+                channel.connect(minOf(SSH_CHANNEL_CONNECT_TIMEOUT_MS.toLong(), remainingTimeoutMs).toInt())
+                ensureDnsTransportActive(sshSession, transportGeneration)
+                val sslSocket = sslSocketFactory.createSocket(
+                    SshChannelSocket(
+                        input = channel.inputStream,
+                        output = channel.outputStream,
+                        remoteAddress = InetAddress.getByName(endpoint.address),
+                        remotePort = endpoint.port,
+                    ),
+                    endpoint.host,
+                    endpoint.port,
+                    true,
+                ) as SSLSocket
+                sslSocket.useClientMode = true
+                sslSocket.sslParameters = sslSocket.sslParameters.apply {
+                    endpointIdentificationAlgorithm = "HTTPS"
+                }
+                sslSocket.startHandshake()
+                sslSocket.outputStream.write(DohHttp.buildRequest(endpoint, query))
+                sslSocket.outputStream.flush()
+                val response = DohHttp.readResponse(sslSocket.inputStream)
+                if (!DnsMessage.isResponseTo(response, DnsMessage.transactionId(query))) {
+                    throw IOException("DoH answer from ${endpoint.host} is not an answer to this query")
+                }
+                response
+            }
+        } finally {
+            activeDnsChannels.remove(channel)
+            channel.disconnect()
+        }
+    }
+
+    /** One line per transport: an endpoint that keeps failing is not worth a line per query. */
+    private fun noteDohFallback(error: Exception) {
+        if (!dohFallbackLogged.compareAndSet(false, true)) return
+        log(
+            "DNS over HTTPS is unavailable (${error.message ?: error::class.java.simpleName}); " +
+                "falling back to plain DNS over the tunnel",
+        )
     }
 
     /**
@@ -1604,6 +1776,8 @@ internal class KotlinTunForwarder(
     /** The transport changed: failures and silent resolvers it saw belong to the old one. */
     private fun resetDnsTransportStateLocked() {
         dnsHealth.onTransportChanged(transportGeneration)
+        dohAvailability.reset()
+        dohFallbackLogged.set(false)
     }
 
     private fun isDnsTransportActiveLocked(expectedTransport: DnsTransport): Boolean {

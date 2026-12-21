@@ -18,6 +18,11 @@ data class AppSettings(
     val showSmartConnectWarningOnEnter: Boolean = true,
     /** Android 13+: the app already asked for POST_NOTIFICATIONS once (it never asks again). */
     val notificationPermissionRequested: Boolean = false,
+    /**
+     * Name lookups go to a public resolver over HTTPS (RFC 8484) through the tunnel, in every mode.
+     * On by default: plain DNS stays the per-query fallback, so turning this on cannot cost a lookup.
+     */
+    val dnsOverHttps: Boolean = true,
 ) {
     /**
      * The single "Show connection activity" switch of the redesign. It is on when any of the three

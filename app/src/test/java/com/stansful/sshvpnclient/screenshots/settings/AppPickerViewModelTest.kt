@@ -137,5 +137,6 @@ class AppPickerViewModelTest {
         override fun setSmartConnectConsentVersion(version: Int) = Unit
         override fun setShowSmartConnectWarningOnEnter(show: Boolean) = Unit
         override fun setNotificationPermissionRequested(requested: Boolean) = Unit
+        override fun setDnsOverHttps(enabled: Boolean) = Unit
     }
 }

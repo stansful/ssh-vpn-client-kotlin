@@ -126,6 +126,7 @@ UI не создает инфраструктуру напрямую. Экран
 - `openSourceRiskBannerExpanded` - раскрытость warning banner.
 - `openSourceAutoUpdateEnabled` - автообновление public configs, по умолчанию выключено.
 - `smartConnectConsentVersion` и `showSmartConnectWarningOnEnter` - отдельное согласие и warning policy Smart Connect.
+- `dnsOverHttps` - DNS over HTTPS во всех режимах, по умолчанию включён (ключ `dns_over_https`, см. 15 и 22). Переключатель в Settings -> Connection; значение применяется при следующем подключении.
 
 Настройки хранятся в `SharedPreferencesAppSettingsRepository` в файле `ssh-vpn-client-settings`.
 
@@ -432,8 +433,22 @@ Mac, который по `b` перестаёт пропускать байты 
 
 - TCP forwarding через SSH `direct-tcpip`.
 - UDP DNS на port `53`.
-- DNS-over-TCP через SSH, только port `53` на стороне сервера. Приложение само никуда по `443` не
-  ходит: DoH-fallback на `1.1.1.1:443` убран.
+- DNS-over-TCP через SSH, только port `53` на стороне сервера. Это fallback для каждого запроса.
+- DNS over HTTPS через SSH (`dnsOverHttps`, по умолчанию включён):
+  - Запрос уходит POST'ом (RFC 8484) на `https://cloudflare-dns.com/dns-query` (`1.1.1.1:443`) и
+    `https://dns.google/dns-query` (`8.8.8.8:443`) - по TLS, а TLS идёт поверх SSH `direct-tcpip`
+    канала (`DnsOverHttps.kt`): имя не видно ни сети телефона, ни сети сервера.
+  - TLS поднимает платформа: `SSLSocket` поверх `SshChannelSocket` (потоки канала как `Socket`),
+    SNI и проверка сертификата по имени хоста (`endpointIdentificationAlgorithm = HTTPS`).
+    Дедлайн запроса по-прежнему обеспечивает отключение канала, а не таймаут сокета.
+  - Ответ принимается только если это ответ (QR) на тот же transaction id; всё остальное -
+    ошибка, а не ответ. HTTP-обвязка (`DohHttp`) разбирает `Content-Length`, `chunked` и тело до
+    закрытия, с потолками на заголовки (`8 KiB`) и тело (`4 KiB`).
+  - DoH получает не больше половины оставшегося времени запроса; при любой ошибке (отказ канала,
+    сертификат, HTTP-ошибка, не тот ответ) запрос уходит обычным DNS-over-TCP. Включённая настройка
+    не может стоить ни одного lookup'а.
+  - Endpoint, который не ответил, выключается на `5` минут или до смены SSH-транспорта
+    (`DohEndpointAvailability`), в лог пишется одна строка на транспорт.
 - Порядок резолверов (`TunnelDnsPolicy`): тот, что спросило приложение, затем резолверы туннеля
   (`1.1.1.1`, `8.8.8.8` - те же, что VPN-интерфейс отдаёт приложениям). Ответ всегда возвращается от
   адреса, который спросило приложение. Резолвер, за которым идёт следующий, получает половину
@@ -886,6 +901,13 @@ TUN config:
 - Sniffing enabled.
 - `destOverride`: `http`, `tls`, `quic`.
 - Outbound строится из выбранного `ProxyProfile`.
+
+DNS over HTTPS (`dnsOverHttps`, по умолчанию включён):
+
+- В конфиг добавляется `dns` с `servers: ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"]` и `queryStrategy: "UseIP"`. DoH-запрос проходит через routing, то есть уходит через `proxy-out`: он зашифрован до резолвера и несётся туннелем.
+- Добавляется outbound `dns-out` (`protocol: "dns"`) с правилами `hijack` для `qType 1,28` (A и AAAA уходят во встроенный резолвер, то есть в DoH) и `direct` для остальных типов - они, как и раньше, пересылаются тому резолверу, который спросило приложение. Встроенный резолвер отвечает только на A/AAAA, поэтому без `direct` такие запросы (MX, TXT, SRV, PTR, HTTPS) ломались бы.
+- Первой в `routing.rules` идёт правило `inboundTag: ["tun-in"], port: 53 -> dns-out`. `proxy-out` остаётся первым outbound'ом и потому default'ом для всего, что правилам не подошло, включая собственные DoH-запросы резолвера.
+- При выключенной настройке конфиг не меняется: секции `dns`, outbound'а `dns-out` и правила нет.
 
 Batch SOCKS test config:
 

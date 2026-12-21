@@ -29,6 +29,7 @@ class Tun2SocksManager {
         vpnInterface: ParcelFileDescriptor,
         sshSession: Session,
         enableUdpForwarding: Boolean,
+        dnsOverHttps: Boolean = false,
         maxActiveTcpSessions: Int = DEFAULT_MAX_ACTIVE_TCP_SESSIONS,
         sshChannelWindowBytes: Int = DEFAULT_SSH_CHANNEL_WINDOW_BYTES,
         maxPendingUploadBytesPerFlow: Int = DEFAULT_MAX_PENDING_UPLOAD_BYTES_PER_FLOW,
@@ -45,6 +46,7 @@ class Tun2SocksManager {
             vpnInterface = vpnInterface,
             sshSession = sshSession,
             enableUdpForwarding = enableUdpForwarding,
+            dnsOverHttps = dnsOverHttps,
             tunMtu = VpnTunnelMode.SSH.mtu,
             sshChannelWindowBytes = sshChannelWindowBytes,
             maxPendingUploadBytesPerFlow = maxPendingUploadBytesPerFlow,
@@ -64,6 +66,7 @@ class Tun2SocksManager {
         vpnInterface: ParcelFileDescriptor,
         sshSession: Session,
         enableUdpForwarding: Boolean,
+        dnsOverHttps: Boolean = false,
         tunMtu: Int,
         sshChannelWindowBytes: Int,
         maxPendingUploadBytesPerFlow: Int = DEFAULT_MAX_PENDING_UPLOAD_BYTES_PER_FLOW,
@@ -123,6 +126,7 @@ class Tun2SocksManager {
                         tunWriteQueueCapacity = tunWriteQueueCapacity,
                         outboundPacketPoolCapacity = outboundPacketPoolCapacity,
                         maxActiveTcpSessions = maxActiveTcpSessions,
+                        dnsOverHttps = dnsOverHttps,
                     ),
                 )
                 forwarder = nextForwarder

@@ -20,6 +20,7 @@ internal data class SettingsUiState(
     val selectedAppsCount: Int = 0,
     val showConnectionActivity: Boolean = false,
     val showTerminal: Boolean = false,
+    val dnsOverHttps: Boolean = true,
     val warnBeforeRoutes: Boolean = true,
     val refreshInBackground: Boolean = false,
     val libraryRouteCount: Int = 0,
